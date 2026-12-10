@@ -1,0 +1,21 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <!--
+    ONNX Runtime ships one native package per provider and they cannot be mixed in one build.
+    Pick it with -p:OrtProvider=cuda|directml|coreml|cpu (default cpu). `coreml` uses the main package,
+    which carries the CoreML provider on macOS.
+  -->
+  <PropertyGroup>
+    <OrtProvider Condition="'$(OrtProvider)' == ''">cpu</OrtProvider>
+    <OrtVersion>1.32.0</OrtVersion>
+  </PropertyGroup>
+
+</Project>

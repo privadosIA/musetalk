@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>musetalk</AssemblyName>
+    <RootNamespace>MuseTalk.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MuseTalk.Core\MuseTalk.Core.csproj" />
+  </ItemGroup>
+
+</Project>

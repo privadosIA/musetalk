@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup Condition="'$(OrtProvider)' == 'cpu' Or '$(OrtProvider)' == 'coreml'">
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="$(OrtVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OrtProvider)' == 'cuda'">
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="$(OrtVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OrtProvider)' == 'directml'">
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="$(OrtVersion)" />
+  </ItemGroup>
+
+  <Target Name="CheckOrtProvider" BeforeTargets="BeforeBuild"
+          Condition="'$(OrtProvider)' != 'cpu' And '$(OrtProvider)' != 'coreml' And '$(OrtProvider)' != 'cuda' And '$(OrtProvider)' != 'directml'">
+    <Error Text="OrtProvider '$(OrtProvider)' is not one of: cuda, directml, coreml, cpu." />
+  </Target>
+
+</Project>

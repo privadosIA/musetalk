@@ -1,0 +1,28 @@
+# Third-party models and licences
+
+Read on 2026-12-10 from the sources linked below (not assumed). Weights are never in this repository (`openspec/config.yaml`).
+Rule: an auxiliary component whose licence, or whose training data's licence, is research-only or non-commercial is replaced; the main model
+(the UNet), which has no alternative, is used with the owner's decision written here.
+
+| Model | Source | Licence (quoted from the source) | Redistribute | Commercial use | Decision |
+|---|---|---|---|---|---|
+| MuseTalk 1.5 UNet (+ code) | [TMElyralab/MuseTalk](https://github.com/TMElyralab/MuseTalk) @ `c7513c2` (`third_party/REVISION`), [HF card](https://huggingface.co/TMElyralab/MuseTalk) | Code: "released under the MIT License. There is no limitation for both academic and commercial usage." Weights: "available for any purpose, even commercially." And: "Model weights available trained on the HDTF and private dataset. Please, communicate with the HDTF owner about commercialization issues." (README, Disclaimer/License, items 1, 2 and 4). HF card header: `license: mit` | yes (MIT) | stated yes | **Used. Owner's decision, 2026-12-10:** the authors publish the weights for any use and the owner accepts the risk of the training data (HDTF and the private dataset) |
+| HDTF (UNet training data) | [MRzzm/HDTF](https://github.com/MRzzm/HDTF) | "available to download under a Creative Commons Attribution 4.0 International License" (a dataset of YouTube video links) | n/a | CC BY 4.0 allows it; the clips' own rights are their creators' | covered by the owner's decision above |
+| sd-vae-ft-mse | [stabilityai/sd-vae-ft-mse](https://huggingface.co/stabilityai/sd-vae-ft-mse) | card header `license: mit`; fine-tuned on LAION-Aesthetics and LAION-Humans | yes | yes | use (export to ONNX) |
+| whisper-tiny | [openai/whisper-tiny](https://huggingface.co/openai/whisper-tiny) | card header `license: apache-2.0` (the code repository is MIT) | yes | yes | use (export the encoder) |
+| BlazeFace short range | [MediaPipe model card](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Short%20Range).pdf) (June 9, 2021); file `https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite` (229 746 bytes, SHA-256 `b4578f35…152f`) | "LICENSED UNDER Apache License, Version 2.0". Privacy section: "trained and evaluated on consented images of people using a mobile AR application captured with smartphone cameras" (Google's own data) | yes | yes | use; own `.tflite` to ONNX conversion (D2, D5); replaces S3FD |
+| MediaPipe Face Landmarker V2 (Face Mesh V2, 478 points) | [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) (September 15, 2022); bundle `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task` (3 758 596 bytes, SHA-256 `64184e22…c9ff`; inside, `face_detector.tflite` is byte-identical to the BlazeFace file above); the page's own CC BY 4.0 notice covers the page text, not the model | "LICENSED UNDER Apache License, Version 2.0". Data: "All dataset images were captured on a diverse set of smartphone cameras ... via an AR (Augmented Reality) application" (Google's own data) | yes | yes | use; own conversion; replaces DWPose. Only the landmark network is used, not the blendshape model |
+| DWPose `dw-ll_ucoco_384`, `yolox_l` | [yzd-v/DWPose](https://huggingface.co/yzd-v/DWPose) (card `license: apache-2.0`), code [IDEA-Research/DWPose](https://github.com/IDEA-Research/DWPose) (Apache-2.0) | Trained on COCO-WholeBody + UBody (`ucoco`). COCO-WholeBody ([jin-s13/COCO-WholeBody](https://github.com/jin-s13/COCO-WholeBody)): "COCO-WholeBody dataset is **ONLY** for research and non-commercial use"; its annotations link to a CC BY-NC legal code. UBody ([IDEA-Research/OSX](https://github.com/IDEA-Research/OSX)): MIT code, data by request form | the card says yes | no, by its training data | **Not used by the port.** Replaced by BlazeFace + Face Landmarker (owner, 2026-12-10). Used only on the owner's machine in the golden run to produce the reference landmarks (not redistributed) |
+| BiSeNet face parser (`79999_iter.pth`) | Google Drive, unpinned | trained on CelebAMask-HQ (non-commercial research) | no | no | replaced by a landmark mask (D1.6); not downloaded |
+| S3FD | face-alignment | trained on WIDER FACE | not read | not read | replaced by BlazeFace; not used by the port |
+| SyncNet (LatentSync's) | ByteDance (HF) | CreativeML OpenRAIL++-M | n/a | n/a | not used |
+
+## Notes
+
+- The two MediaPipe `.tflite` networks have no ONNX release from Google. They are converted by `tools/export_onnx.py` with pinned tool versions and
+  checked against the `.tflite` outputs; third-party ONNX conversions are not used because their licences have not been read.
+- The 478-to-68 point table is not a third-party asset; it is documented in `design.md` (D1.3) and lives in code.
+- Caveat on the Face Landmarker card: the card read is "MediaPipe Face Mesh V2" (September 15, 2022, `Model Card MediaPipe Face Mesh V2.pdf`, in the
+  same `mediapipe-assets` bucket); the files of the `latest` bundle are dated 2023-05-03 and I could not tie the bundle to that exact card version beyond
+  the Face Landmarker page listing it. Both cards carry the same licence line. If the owner wants this tied exactly, ask Google or pin the bundle's date.
+- Only the float16 variants of both MediaPipe models are published (the float32 URLs answer 404); the ONNX files keep the same weights (converted by tf2onnx).

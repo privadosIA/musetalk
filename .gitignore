@@ -1,0 +1,20 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+.idea/
+TestResults/
+# Weights and models: never in the repository
+models/
+*.onnx
+*.pth
+*.pt
+*.safetensors
+*.bin
+# Test outputs
+out/
+.venv/
+__pycache__/
+.DS_Store
+artifacts/

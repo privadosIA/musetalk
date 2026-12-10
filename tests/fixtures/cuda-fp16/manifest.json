@@ -1,0 +1,179 @@
+{
+  "args": {
+    "clip": "/work/tests/fixtures/clip.mp4",
+    "audio": "/work/tests/fixtures/voice.wav",
+    "out": "/work/tests/fixtures/cuda-fp16",
+    "device": "cuda",
+    "fp16": true,
+    "minimal": true,
+    "seed": 0,
+    "bbox_shift": 0,
+    "extra_margin": 10,
+    "batch_size": 8,
+    "extra_fps": 30,
+    "musetalk": "/opt/MuseTalk",
+    "weights": "/weights",
+    "max_mb": 16.0,
+    "frame_step": 5
+  },
+  "fps": 25.0,
+  "frames": 50,
+  "device": "cuda:0",
+  "versions": {
+    "python": "3.10.12",
+    "torch": "2.7.1+cu128",
+    "diffusers": "0.30.2",
+    "transformers": "4.39.2",
+    "mmpose": "1.1.0",
+    "numpy": "1.26.4",
+    "opencv": "4.9.0"
+  },
+  "musetalk_commit": "c7513c27150a86d8c11222a5058940269fd06196",
+  "inputs": {
+    "clip.mp4": "dc8e13c5d5e810d5624258d5db46d24189c45289324888d3847c2f66f6d61c11",
+    "voice.wav": "1a27ef13e2599bdfcd3d7a8b7429743a789d3fcf864aaa98926ced0ed85aa11f"
+  },
+  "weights_sha256": {
+    "musetalkV15/unet.pth": "7ebf6c98c181e20838e4c0054e96e944ac60d5d692cc01db42839fe11b787007",
+    "musetalkV15/musetalk.json": "5b6923aee04d71692e0e9846c471e0a4ea07a4f686d39545e472bd4ba17e1b47",
+    "sd-vae/diffusion_pytorch_model.bin": "1b4889b6b1d4ce7ae320a02dedaeff1780ad77d415ea0d744b476155c6377ddc",
+    "whisper/pytorch_model.bin": "9607f98a2b22d9e229ae43c52ecea79dcede9e0c5cfae67e8da6eda86d8aac1d",
+    "dwpose/dw-ll_ucoco_384.pth": "0d9408b13cd863c4e95a149dd31232f88f2a12aa6cf8964ed74d7d97748c7a07",
+    "face-parse-bisent/79999_iter.pth": "468e13ca13a9b43cc0881a9f99083a430e9c0a38abd935431d1c28ee94b26567"
+  },
+  "total_bytes": 3274118,
+  "files": {
+    "box_rule_matches.npy": {
+      "sha256": "5aae85cd26437cbff4d8b1499e299db0b44360c6c21d7fedb56d0cd5f0c3322a",
+      "size": 178
+    },
+    "boxes_original.npy": {
+      "sha256": "30e4531862f38e3fec28b673343cc2be1afd1b4078b0ff4b99931ce1af8b4fea",
+      "size": 928
+    },
+    "boxes_rule.npy": {
+      "sha256": "30e4531862f38e3fec28b673343cc2be1afd1b4078b0ff4b99931ce1af8b4fea",
+      "size": 928
+    },
+    "frame_indices.npy": {
+      "sha256": "441bbf59bfdabf8338ccf7c359f6e406871096e9d5ac4bb8162edee8590452f6",
+      "size": 172
+    },
+    "landmarks68.npy": {
+      "sha256": "6afea42815c9ae55ffed014f0f61fbd44359d86eeb615044da45c4353162458f",
+      "size": 27328
+    },
+    "latents_input_sampled.npy": {
+      "sha256": "429bc6afe4299d21d21c5a50d5e6be3ca5e66c5905329d61e332d5614ebac30a",
+      "size": 360576
+    },
+    "latents_masked_mean.npy": {
+      "sha256": "3c32ce915db98187140dc06a47aea7193e40778d3d2469047b29f14910c3d41c",
+      "size": 180352
+    },
+    "latents_masked_std.npy": {
+      "sha256": "f77fc20beba562b67ebeb20c88959855034f28e649fc8629c2f71e64f3eaaa08",
+      "size": 180352
+    },
+    "latents_ref_mean.npy": {
+      "sha256": "6e8282ee6006441b5555643f0c7c40a0a7369c65010e8a7f128d4acb2484c2fe",
+      "size": 180352
+    },
+    "latents_ref_std.npy": {
+      "sha256": "17bf38c88c41dcd95ab07e976e55010a1030cd6036ce9640f7804048320fe3b1",
+      "size": 180352
+    },
+    "pred_latents.npy": {
+      "sha256": "bccd733aeb9620d37d6e452ee97e3a2619ed0869c686e561d82c15645ef8f14b",
+      "size": 180352
+    },
+    "crops/00000000.png": {
+      "sha256": "190c0bc920cbf177679e4bf7e7f7cb02c843ef8d8cc20c66ed73bbd8d0328063",
+      "size": 89118
+    },
+    "crops/00000005.png": {
+      "sha256": "13ffcafea74a52388e7b424a1862f1bb6be67e18d9ceab41b636ce6243e46765",
+      "size": 90590
+    },
+    "crops/00000010.png": {
+      "sha256": "c9bf2170d819ae29fa21f78f6bf6c25e7eaf7b377834c3271c81cfc0d0c58904",
+      "size": 90830
+    },
+    "crops/00000015.png": {
+      "sha256": "020ff25d4cccffa081db421f18a638c3f03211db7e68ea17a3f5bcb4853224a5",
+      "size": 91588
+    },
+    "crops/00000020.png": {
+      "sha256": "d8bb16bf014249c1e577628f3505349478fb3a6faf9db8b23f034582ce406f52",
+      "size": 91982
+    },
+    "crops/00000025.png": {
+      "sha256": "27892ba38d582f7e63a98ea1173eb58f0b296c4c43c5e5168f67010ad4340e1a",
+      "size": 92041
+    },
+    "crops/00000030.png": {
+      "sha256": "af0302ed764ef240dffdbc732a964101518f7fe07fddc761e7e94d75e3846367",
+      "size": 92171
+    },
+    "crops/00000035.png": {
+      "sha256": "ff6bbe364ef2c4a1692e59344f73ff0c9ce315768c802bda72b783d3d1b6b457",
+      "size": 91429
+    },
+    "crops/00000040.png": {
+      "sha256": "1cbd81d3727b03d0fa1925b253df5eada3cde2f3ae952aeab75065208d7978e1",
+      "size": 91600
+    },
+    "crops/00000045.png": {
+      "sha256": "98e530b954ec2ce5ec9939903341eeef650a10f9751435e774fb825caa2344cf",
+      "size": 92105
+    },
+    "crops/00000049.png": {
+      "sha256": "f84d6941cbef7ada9245f16a772da56393bc62c877a412045abefb40e845bb53",
+      "size": 92102
+    },
+    "decoded/00000000.png": {
+      "sha256": "60875ddaccb040311d589f502e0d4274540f0d3936f40f14b103c9e6445ea6c0",
+      "size": 86637
+    },
+    "decoded/00000005.png": {
+      "sha256": "cb525e7780a5ca985eba4b1bc4d2b2bfa08d03429848c47841d6baca2d2dea2c",
+      "size": 88688
+    },
+    "decoded/00000010.png": {
+      "sha256": "a42b9c9ec45945bb197caf2594adda6c01bb822c26951b585d67390de2ef0d4d",
+      "size": 88979
+    },
+    "decoded/00000015.png": {
+      "sha256": "87be30216c99b298037e0d863f2bb1a03c95d5f4671d079689043f026516a941",
+      "size": 89171
+    },
+    "decoded/00000020.png": {
+      "sha256": "004c0276f1fbc2c6179246803e8c9acc24ab91de4d195f2166dc7fcff0aeb1f5",
+      "size": 89905
+    },
+    "decoded/00000025.png": {
+      "sha256": "36f156d86d0efd7e555fde107c328b043b4b99d2d5eedc9d744b65f96509c47a",
+      "size": 90583
+    },
+    "decoded/00000030.png": {
+      "sha256": "63bd2bbce5cb6304ae5a715359417b2bbb7fbb1c1a1f5ab111bdfbba960a70b7",
+      "size": 89835
+    },
+    "decoded/00000035.png": {
+      "sha256": "7f717c419797300526183197e8864e197c51c64a03da52b2781891f2ed6b578d",
+      "size": 88814
+    },
+    "decoded/00000040.png": {
+      "sha256": "bc2ab29c7d6a6fbbf43ba1cab23de0a31ce395dd541303f4dcca9537dc66f4f9",
+      "size": 88311
+    },
+    "decoded/00000045.png": {
+      "sha256": "e797ecb9968b9ca1c970a32a09d0ca9c3041c5f84d2647d0adf8ee4c554009b2",
+      "size": 87789
+    },
+    "decoded/00000049.png": {
+      "sha256": "89c87006090680474878d08a381dc188277c70a879c54841b33f571e4d64bf81",
+      "size": 87980
+    }
+  }
+}

@@ -1,0 +1,12 @@
+MuseTalk.Net
+Copyright (c) 2026 Jesús Suero
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product is a C# port of MuseTalk (https://github.com/TMElyralab/MuseTalk), released by its
+authors under the MIT License. Its copyright notice and licence text are kept verbatim, as the MIT
+License requires, in third_party/MuseTalk-LICENSE (copied from the pinned upstream commit; task 1.1
+of the change port-musetalk).
+
+The models this program runs are not part of this repository and keep their own licences: see
+THIRD_PARTY.md.
