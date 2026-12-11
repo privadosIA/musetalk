@@ -10,6 +10,10 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="$(OrtVersion)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="MuseTalk.Tests" />
+  </ItemGroup>
+
   <Target Name="CheckOrtProvider" BeforeTargets="BeforeBuild"
           Condition="'$(OrtProvider)' != 'cpu' And '$(OrtProvider)' != 'coreml' And '$(OrtProvider)' != 'cuda' And '$(OrtProvider)' != 'directml'">
     <Error Text="OrtProvider '$(OrtProvider)' is not one of: cuda, directml, coreml, cpu." />

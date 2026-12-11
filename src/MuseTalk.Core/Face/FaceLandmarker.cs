@@ -8,13 +8,29 @@ namespace MuseTalk.Core.Face;
 public sealed record FaceLandmarks(float[] X, float[] Y, float[] Z, double Presence, RotatedRect Roi)
 {
     public const int Count = 478;
+
+    /// <summary>True when nothing found the face in this frame and these are the last good frame's landmarks (<see cref="FaceTracker"/>'s hold).</summary>
+    public bool Followed { get; init; }
+}
+
+/// <summary>Finds faces in a frame (BlazeFace): behind an interface so that the tracking logic can be tested with scripted answers.</summary>
+public interface IFaceDetector : IDisposable
+{
+    /// <summary>All faces found, best first, in image pixels.</summary>
+    IReadOnlyList<FaceDetection> Detect(RgbFrame image);
+}
+
+/// <summary>Landmarks of the face in a region of a frame (the Face Landmarker).</summary>
+public interface IFaceLandmarker : IDisposable
+{
+    FaceLandmarks Run(RgbFrame image, RotatedRect roi);
 }
 
 /// <summary>
 /// MediaPipe's Face Landmarker (256x256 input in [0, 1], 478 points) over an aligned crop of the face, projected back into the image,
 /// and the next frame's region computed from the landmarks (MediaPipe's tracking mode).
 /// </summary>
-public sealed class FaceLandmarker : IDisposable
+public sealed class FaceLandmarker : IFaceLandmarker
 {
     public const int InputSize = 256;
     public const double RoiScale = 1.5;
@@ -92,36 +108,60 @@ public sealed class FaceLandmarker : IDisposable
 
 /// <summary>
 /// Frame by frame: the detector finds the face on the first frame and again only when the landmarker's presence drops below 0.5;
-/// in between, the landmarker is run on the region computed from the previous frame's landmarks (design D1.3).
+/// in between, the landmarker is run on the region computed from the previous frame's landmarks (design D1.3 of port-musetalk).
+/// When neither the tracking nor the detector gives a face, the last good face is followed for at most <paramref name="hold"/> consecutive frames
+/// (its landmarks come back flagged <see cref="FaceLandmarks.Followed"/>, and the next frame tries again from its region); past that, or with
+/// <paramref name="hold"/> 0, <see cref="Process"/> gives null (blazeface-full-range, D3).
 /// </summary>
-public sealed class FaceTracker(BlazeFaceDetector detector, FaceLandmarker landmarker) : IDisposable
+public sealed class FaceTracker(IFaceDetector detector, IFaceLandmarker landmarker, int hold = 0) : IDisposable
 {
     public const double PresenceThreshold = 0.5;
+    /// <summary>How many consecutive frames follow the last good face by default in a run (about half a second at 25 fps): the owner can change it (<c>--face-hold</c>).</summary>
+    public const int DefaultHold = 12;
     private RotatedRect? _roi;
+    private FaceLandmarks? _lastGood;
+    private int _followedInARow;
 
     /// <summary>Detections that were needed so far (the first frame and every loss of the face).</summary>
     public int Detections { get; private set; }
+
+    /// <summary>Frames that followed the last good face so far.</summary>
+    public int Followed { get; private set; }
 
     public FaceLandmarks? Process(RgbFrame frame)
     {
         if (_roi is { } roi)
         {
             var tracked = landmarker.Run(frame, roi);
-            if (tracked.Presence >= PresenceThreshold)
-            {
-                _roi = FaceLandmarker.RoiFromLandmarks(tracked);
-                return tracked;
-            }
+            if (tracked.Presence >= PresenceThreshold) return Found(tracked);
             _roi = null; // lost: look again
         }
 
         var faces = detector.Detect(frame);
         Detections++;
-        if (faces.Count == 0) return null;
-        var first = landmarker.Run(frame, FaceLandmarker.RoiFromDetection(faces[0]));
-        if (first.Presence < PresenceThreshold) return null;
-        _roi = FaceLandmarker.RoiFromLandmarks(first);
-        return first;
+        if (faces.Count > 0)
+        {
+            var first = landmarker.Run(frame, FaceLandmarker.RoiFromDetection(faces[0]));
+            if (first.Presence >= PresenceThreshold) return Found(first);
+        }
+
+        // no face in this frame: follow the last good one for a while
+        if (_lastGood is { } last && _followedInARow < hold)
+        {
+            _followedInARow++;
+            Followed++;
+            _roi = FaceLandmarker.RoiFromLandmarks(last);   // the next frame tries the landmarker from the last good face's region again
+            return last with { Followed = true };
+        }
+        return null;
+    }
+
+    private FaceLandmarks Found(FaceLandmarks landmarks)
+    {
+        _roi = FaceLandmarker.RoiFromLandmarks(landmarks);
+        _lastGood = landmarks;
+        _followedInARow = 0;
+        return landmarks;
     }
 
     public void Dispose()

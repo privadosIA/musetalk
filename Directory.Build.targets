@@ -1,0 +1,15 @@
+<Project>
+
+  <!--
+    A CUDA publish of an application carries NVIDIA's runtime libraries (cuDNN 9, CUDA 13's cudart, cuBLAS, cuRAND) in cuda-runtime/ beside the executable, so that the
+    machine needs only the driver, like the TorchSharp ports of the family. The script downloads them from NVIDIA's archives, checks them against tools/cuda-runtime.tsv
+    and caches them (about 1.8 GB the first time). -p:BundleCudaRuntime=false leaves them out (a machine that has CUDA 13 and cuDNN 9 installed). See THIRD_PARTY.md.
+  -->
+  <Target Name="BundleCudaRuntime" AfterTargets="Publish"
+          Condition="'$(OrtProvider)' == 'cuda' And '$(OutputType)' == 'Exe' And '$(BundleCudaRuntime)' != 'false'">
+    <Exec Condition="$([MSBuild]::IsOSPlatform('Linux'))" Command="&quot;$(MSBuildThisFileDirectory)tools/bundle_cuda_runtime.sh&quot; &quot;$(PublishDir)cuda-runtime&quot;" />
+    <Warning Condition="!$([MSBuild]::IsOSPlatform('Linux'))"
+             Text="The CUDA runtime is not bundled on this platform yet: the machine needs CUDA 13 and cuDNN 9 installed (the Windows rows of tools/cuda-runtime.tsv are pinned for a script that does not exist yet)." />
+  </Target>
+
+</Project>

@@ -6,7 +6,8 @@ Development only; the .NET program never runs Python. Two environments (tools/RE
     requirements-face.txt   for `face`                    (MediaPipe's .tflite models to ONNX with tf2onnx)
 
     python tools/export_onnx.py --only vae,whisper,unet --weights /weights/models --out models/onnx
-    python tools/export_onnx.py --only face --face-task face_landmarker.task --out models/onnx
+    python tools/export_onnx.py --only face --face-task face_landmarker.task --face-full-range-tflite face_detection_full_range.tflite --out models/onnx
+    python tools/export_onnx.py --only face-full-range --face-full-range-tflite face_detection_full_range.tflite --out models/onnx
 
 `--weights` has the layout MuseTalk uses (the one Veritmo's study fetches): musetalkV15/{unet.pth,musetalk.json}, sd-vae/, whisper/.
 Each torch model is written in fp32 and fp16 (`<name>.fp32.onnx`, `<name>.fp16.onnx`; fp16 keeps float32 inputs and outputs). A model over
@@ -29,6 +30,7 @@ SOURCES = {
     "whisper_tiny_encoder": ("openai/whisper-tiny @ 169d4a4341b33bc18d8881c4b69c2e104e1cc0af", "Apache-2.0"),
     "face_detector": ("MediaPipe face_landmarker.task, face_detector.tflite (BlazeFace short range)", "Apache-2.0 (model card)"),
     "face_landmarker": ("MediaPipe face_landmarker.task, face_landmarks_detector.tflite (Face Landmarker, 478 points)", "Apache-2.0 (model card)"),
+    "face_detector_full_range": ("MediaPipe face_detection_full_range.tflite (BlazeFace full range, 192x192), storage.googleapis.com/mediapipe-assets", "Apache-2.0 (model card, Full Range, January 19, 2021)"),
 }
 EXTERNAL_DATA_ABOVE_PARAMS = 400_000_000  # fp32 weights over ~1.6 GB do not fit one protobuf: external data
 COS_FP32, COS_FP16 = 0.9999, 0.995
@@ -301,42 +303,53 @@ def export_whisper(encoder, out_dir, rec, source_sha=None, seed=0):
                 {"input_features": {0: "batch"}, "hidden_states": {0: "batch"}}, out_dir, rec, n_params(encoder), source_sha, {"input_features": features.numpy()})
 
 
-def export_face(task_path, out_dir, rec, seed=0):
-    """BlazeFace and the Face Landmarker out of MediaPipe's .task bundle (a zip of .tflite files), with tf2onnx; checked against the .tflite
-    outputs with LiteRT on a seeded input. NHWC float32 inputs, as the .tflite files have them."""
-    import zipfile
+def _convert_face_model(tflite, name, size, lo, hi, source_sha, out_dir, rec, seed):
+    """One MediaPipe .tflite to ONNX with tf2onnx, canonicalised, and checked against the .tflite's own outputs (LiteRT) on a seeded input."""
     import numpy as np
     import onnx
     import onnxruntime as ort
     import tf2onnx
     from ai_edge_litert.interpreter import Interpreter
 
+    file = f"{name}.onnx"
+    path = os.path.join(out_dir, file)
+    print(f"{file} ...")
+    tf2onnx.convert.from_tflite(tflite, opset=OPSET, output_path=path)
+    onnx.save(canonicalize(onnx.load(path)), path)
+    x = np.random.default_rng(seed).uniform(lo, hi, size=(1, size, size, 3)).astype(np.float32)
+    interp = Interpreter(model_path=tflite)
+    interp.allocate_tensors()
+    inp, outs = interp.get_input_details()[0], interp.get_output_details()
+    interp.set_tensor(inp["index"], x)
+    interp.invoke()
+    reference = [interp.get_tensor(o["index"]) for o in outs]
+    session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    got = session.run(None, {session.get_inputs()[0].name: x})
+    for i, want in enumerate(reference):  # outputs can come in another order: match by shape and name
+        match = [g for g, o in zip(got, session.get_outputs()) if g.shape == want.shape and o.name == outs[i]["name"]] or [g for g in got if g.shape == want.shape]
+        c = cosine(match[0], want)
+        print(f"  {file} output {outs[i]['name']} {tuple(want.shape)}: cos {c:.6f}  max abs diff {abs(match[0] - want).max():.3g}")
+        if c < COS_FP32:
+            sys.exit(f"{file}: cosine {c:.6f} is below {COS_FP32}: the conversion does not match the .tflite")
+    rec.add(file, name, "fp32", source_sha)
+
+
+def export_face(task_path, out_dir, rec, seed=0):
+    """BlazeFace (short range) and the Face Landmarker out of MediaPipe's .task bundle (a zip of .tflite files), with tf2onnx; checked against the .tflite
+    outputs with LiteRT on a seeded input. NHWC float32 inputs, as the .tflite files have them."""
+    import zipfile
+
     task_sha = sha256(task_path)
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(task_path) as z:
         for member, name, size, lo, hi in (("face_detector.tflite", "face_detector", 128, -1.0, 1.0),
                                            ("face_landmarks_detector.tflite", "face_landmarker", 256, 0.0, 1.0)):
-            tflite = z.extract(member, tmp)
-            file = f"{name}.onnx"
-            path = os.path.join(out_dir, file)
-            print(f"{file} ...")
-            tf2onnx.convert.from_tflite(tflite, opset=OPSET, output_path=path)
-            onnx.save(canonicalize(onnx.load(path)), path)
-            x = np.random.default_rng(seed).uniform(lo, hi, size=(1, size, size, 3)).astype(np.float32)
-            interp = Interpreter(model_path=tflite)
-            interp.allocate_tensors()
-            inp, outs = interp.get_input_details()[0], interp.get_output_details()
-            interp.set_tensor(inp["index"], x)
-            interp.invoke()
-            reference = [interp.get_tensor(o["index"]) for o in outs]
-            session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
-            got = session.run(None, {session.get_inputs()[0].name: x})
-            for i, want in enumerate(reference):  # outputs can come in another order: match by shape and name
-                match = [g for g, o in zip(got, session.get_outputs()) if g.shape == want.shape and o.name == outs[i]["name"]] or [g for g in got if g.shape == want.shape]
-                c = cosine(match[0], want)
-                print(f"  {file} output {outs[i]['name']} {tuple(want.shape)}: cos {c:.6f}  max abs diff {abs(match[0] - want).max():.3g}")
-                if c < COS_FP32:
-                    sys.exit(f"{file}: cosine {c:.6f} is below {COS_FP32}: the conversion does not match the .tflite")
-            rec.add(file, name, "fp32", task_sha)
+            _convert_face_model(z.extract(member, tmp), name, size, lo, hi, task_sha, out_dir, rec, seed)
+    rec.save()
+
+
+def export_face_full_range(tflite_path, out_dir, rec, seed=0):
+    """BlazeFace full range (a stand-alone .tflite: it is not inside the Face Landmarker bundle): 192x192 input in [-1, 1], 2304 anchors."""
+    _convert_face_model(tflite_path, "face_detector_full_range", 192, -1.0, 1.0, sha256(tflite_path), out_dir, rec, seed)
     rec.save()
 
 
@@ -346,9 +359,10 @@ def main(argv=None):
     if os.environ.get("PYTHONHASHSEED") != "0" and not os.environ.get("MUSETALK_TOOLS_REEXEC"):
         os.execve(sys.executable, [sys.executable, *sys.argv], {**os.environ, "PYTHONHASHSEED": "0", "MUSETALK_TOOLS_REEXEC": "1"})
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--only", default="vae,whisper,unet,face", help="comma-separated: unet, vae, whisper, face")
+    ap.add_argument("--only", default="vae,whisper,unet,face", help="comma-separated: unet, vae, whisper, face (short-range detector and landmarker, and the full-range detector too when --face-full-range-tflite is given), face-full-range (only that one)")
     ap.add_argument("--weights", help="MuseTalk's models folder (musetalkV15/, sd-vae/, whisper/)")
     ap.add_argument("--face-task", help="MediaPipe's face_landmarker.task")
+    ap.add_argument("--face-full-range-tflite", help="MediaPipe's face_detection_full_range.tflite (BlazeFace full range)")
     ap.add_argument("--out", required=True, help="where the .onnx files and models.json go (never inside the repository)")
     args = ap.parse_args(argv)
 
@@ -358,13 +372,15 @@ def main(argv=None):
         sys.exit("--out is inside the repository: the .onnx files and weights are never kept in it")
     os.makedirs(out, exist_ok=True)
     wanted = {s.strip() for s in args.only.split(",") if s.strip()}
-    unknown = wanted - {"unet", "vae", "whisper", "face"}
+    unknown = wanted - {"unet", "vae", "whisper", "face", "face-full-range"}
     if unknown:
         sys.exit(f"unknown model(s): {', '.join(sorted(unknown))}")
     if wanted & {"unet", "vae", "whisper"} and not args.weights:
         sys.exit("--weights is needed for unet, vae and whisper")
     if "face" in wanted and not args.face_task:
         sys.exit("--face-task is needed for face")
+    if "face-full-range" in wanted and not args.face_full_range_tflite:
+        sys.exit("--face-full-range-tflite is needed for face-full-range")
 
     rec = Recorder(out)
     if "vae" in wanted:
@@ -385,6 +401,8 @@ def main(argv=None):
         export_unet(unet, out, rec, sha256(os.path.join(folder, "unet.pth")))
     if "face" in wanted:
         export_face(args.face_task, out, rec)
+    if "face-full-range" in wanted or ("face" in wanted and args.face_full_range_tflite):
+        export_face_full_range(args.face_full_range_tflite, out, rec)
     print(f"models.json: {rec.path}")
     return 0
 

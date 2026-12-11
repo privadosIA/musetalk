@@ -5,9 +5,10 @@ fixtures (the "golden run") the C# code is compared with. Versions are pinned.
 
 | Script | What | Where it runs | Environment |
 |---|---|---|---|
-| `export_onnx.py` | `unet`, `vae_encoder`, `vae_decoder`, `whisper_tiny_encoder` (fp32 and fp16) and the two face models to ONNX; writes `models.json` | where the weights are (the server), or the Mac for `--only face` | `requirements-torch.txt` / `requirements-face.txt` |
+| `export_onnx.py` | `unet`, `vae_encoder`, `vae_decoder`, `whisper_tiny_encoder` (fp32 and fp16) and the three face models (short- and full-range BlazeFace, the Face Landmarker) to ONNX; writes `models.json` | where the weights are (the server), or the Mac for `--only face` | `requirements-torch.txt` / `requirements-face.txt` |
 | `mediapipe_reference.py` | the 478 MediaPipe landmarks per frame of the fixture clip | the Mac | `requirements-face.txt` |
 | `golden_run.py` | the original MuseTalk 1.5 pipeline, stage by stage, on the fixture clip | **the server**, in the study's container | the container (below) |
+| `detection_rate.py` | the detection rate of BlazeFace short and full range on the Veritmo spike's video (every 12th frame of its five versions), with the Face Landmarker as judge; exit 1 if full range gives a face in under 90 % of the frames with a face of 60 px or more | any machine with the spike's folder (not in the repository) | `requirements-face.txt` (ai-edge-litert, numpy, pillow) |
 | `fit_landmark_map.py` | picks the MediaPipe vertices for the four quantities of the face-box rule (design D1.3) | the Mac | `requirements-face.txt` (numpy only) |
 
 Nothing is downloaded by the scripts; weights are never written inside the repository (`export_onnx.py` refuses an `--out` inside it).
@@ -23,6 +24,8 @@ Nothing is downloaded by the scripts; weights are never written inside the repos
   SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` (3 758 596 bytes). Inside: `face_detector.tflite`
   `b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f` (identical to the stand-alone `blaze_face_short_range.tflite`) and
   `face_landmarks_detector.tflite` `c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5`. Only float16 variants exist (the float32 URLs answer 404).
+- **BlazeFace full range** (`face_detection_full_range.tflite`, `https://storage.googleapis.com/mediapipe-assets/face_detection_full_range.tflite`): SHA-256
+  `3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b` (1 083 786 bytes). Not inside the `.task` bundle. 192x192 input, 2304 anchors. Licence in `THIRD_PARTY.md`.
 - **Golden-run environment**: the container of the study (`veritmo-study/lipsync-musetalk:1`, built from Veritmo's
   `scripts/study-lipsync/musetalk/Dockerfile`): CUDA 12.8, torch 2.7.1 (cu128), torchvision 0.22.1, mmcv 2.0.1 built from source for sm_89 and sm_120 with
   its C++14 flag changed to C++17, mmdet 3.1.0, mmpose 1.1.0, diffusers 0.30.2, transformers 4.39.2, numpy 1.26.4 and the rest of MuseTalk's `requirements.txt`.
@@ -35,12 +38,13 @@ Nothing is downloaded by the scripts; weights are never written inside the repos
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate         # .venv/ is ignored by git
 pip install -r tools/requirements-face.txt                 # or requirements-torch.txt
-python tools/export_onnx.py --only face --face-task face_landmarker.task --out ~/musetalk-models/onnx
+python tools/export_onnx.py --only face --face-task face_landmarker.task --face-full-range-tflite face_detection_full_range.tflite --out ~/musetalk-models/onnx
+python tools/export_onnx.py --only face-full-range --face-full-range-tflite face_detection_full_range.tflite --out ~/musetalk-models/onnx   # only the full-range detector
 python tools/export_onnx.py --only vae,whisper,unet --weights $LIPSYNC_WEIGHTS/musetalk/models --out ~/musetalk-models/onnx
 ```
 
 - Output names: `<model>.fp32.onnx` and `<model>.fp16.onnx` (fp16 keeps float32 inputs and outputs, converted with ONNX Runtime's own converter);
-  the face models are `face_detector.onnx` and `face_landmarker.onnx` (NHWC float32, as their `.tflite` files). The UNet is over 2 GB: its weights are in
+  the face models are `face_detector.onnx` (short range), `face_detector_full_range.onnx` and `face_landmarker.onnx` (NHWC float32, as their `.tflite` files). The UNet is over 2 GB: its weights are in
   one file `unet.fp32.onnx.data` next to the `.onnx` (keep both together; both are in `models.json`).
 - Every export is run through ONNX Runtime and compared with its source (PyTorch, or LiteRT for the `.tflite`); it fails under cos 0.9999 (fp32) or 0.995 (fp16).
 - **Reproducible**: the script fixes `PYTHONHASHSEED=0` (it re-executes itself), and the tf2onnx output is canonicalised (internal names, initializer
@@ -63,7 +67,7 @@ python tools/fit_landmark_map.py --original tests/fixtures/cpu-fp32/landmarks68.
 
 ## On the server: `tools/server_run.sh`
 
-The definitive runs (golden run, real exports, landmark fit) happen on the server, from a clone of this repository. One script does them, with guards
+The definitive runs (golden run, real exports, landmark fit) happen on the server, from a clone of this repository (Gitea). One script does them, with guards
 against stepping on whatever else the machine is doing (RAM available, card in use, memory cap on the containers):
 
 ```bash
@@ -81,7 +85,7 @@ busy guard and `DRY_RUN=1` prints the commands. Details of each step below.
 ## Golden run (on the server, once)
 
 Needs the study's image and weights (`bash scripts/study-lipsync/musetalk/run.sh` in Veritmo builds the image and fetches `$LIPSYNC_WEIGHTS/musetalk` the first time).
-After cloning this repository and putting the approved fixture clip in `tests/fixtures/` (`clip.mp4`, `voice.wav`):
+After cloning this repository from Gitea and putting the approved fixture clip in `tests/fixtures/` (`clip.mp4`, `voice.wav`):
 
 ```bash
 W=${LIPSYNC_WEIGHTS:-$HOME/.cache/veritmo-lipsync}/musetalk
@@ -100,3 +104,18 @@ standard deviation. Its fixtures stay under 30 MB in total (`--max-mb` per run, 
 (`--frame-step 5`; `frame_indices.npy` says which, see `tests/fixtures/MANIFEST.md`), while the run itself goes over every frame.
 
 Run on the server on 2026-12-10: the CPU run is deterministic (a second run gives the same hashes); the CUDA fp16 run is not byte-reproducible, so tests against it need a tolerance.
+
+## The owner's viewing of the verses: `tools/compare_verses.sh`
+
+Task 6.2. For each verse of the study it re-syncs the clip with the port (`musetalk lipsync`), lays it side by side with the input clip and with the Python original's output, the verse's voice on
+it, and writes a strip of one frame a second to look at first. It also checks the one thing that must hold, that the output has the input's frames and duration, and prints the seconds of work.
+It judges nothing: the viewing is the owner's (flicker, seams at the mouth, the lips' colour, the held note of verse 2).
+
+```bash
+bash tools/compare_verses.sh --out <folder> --models <dir> \
+  --verse verse1 <verse1-clip.mp4> <verse1-vocals.wav> <python-output-verse1.mp4> \
+  --verse verse2 <verse2-clip.mp4> <verse2-vocals.wav> <python-output-verse2.mp4> [--precision fp16] [--device auto|cuda|cpu] [--dry-run]
+```
+
+`--dry-run` prints every command and runs nothing. The study's inputs and the Python outputs are not in this repository or on the build machine; the owner passes their paths.
+

@@ -18,6 +18,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MuseTalk.Core\MuseTalk.Core.csproj" />
+    <ProjectReference Include="..\..\src\MuseTalk.Cli\MuseTalk.Cli.csproj" />
+    <ProjectReference Include="..\..\src\MuseTalk.Service\MuseTalk.Service.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

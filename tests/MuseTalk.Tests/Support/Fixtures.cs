@@ -67,7 +67,8 @@ public sealed class RequiresFixturesAttribute(params string[] files) : FactAttri
 
 public static class ModelPaths
 {
-    public static string Path(string file) => System.IO.Path.Combine(MuseTalk.Core.ModelsFolder.FromEnvironment()!, file);
+    public static string Folder => MuseTalk.Core.ModelsFolder.FromEnvironment()!;
+    public static string Path(string file) => System.IO.Path.Combine(Folder, file);
 }
 
 public static class Compare

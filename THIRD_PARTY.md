@@ -1,6 +1,6 @@
 # Third-party models and licences
 
-Read on 2026-12-10 from the sources linked below (not assumed). Weights are never in this repository (`openspec/config.yaml`).
+Read on 2026-12-10 from the sources linked below (not assumed). Weights are never in this repository.
 Rule: an auxiliary component whose licence, or whose training data's licence, is research-only or non-commercial is replaced; the main model
 (the UNet), which has no alternative, is used with the owner's decision written here.
 
@@ -11,11 +11,32 @@ Rule: an auxiliary component whose licence, or whose training data's licence, is
 | sd-vae-ft-mse | [stabilityai/sd-vae-ft-mse](https://huggingface.co/stabilityai/sd-vae-ft-mse) | card header `license: mit`; fine-tuned on LAION-Aesthetics and LAION-Humans | yes | yes | use (export to ONNX) |
 | whisper-tiny | [openai/whisper-tiny](https://huggingface.co/openai/whisper-tiny) | card header `license: apache-2.0` (the code repository is MIT) | yes | yes | use (export the encoder) |
 | BlazeFace short range | [MediaPipe model card](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Short%20Range).pdf) (June 9, 2021); file `https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite` (229 746 bytes, SHA-256 `b4578f35…152f`) | "LICENSED UNDER Apache License, Version 2.0". Privacy section: "trained and evaluated on consented images of people using a mobile AR application captured with smartphone cameras" (Google's own data) | yes | yes | use; own `.tflite` to ONNX conversion (D2, D5); replaces S3FD |
+| BlazeFace full range | [MediaPipe model card](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf) (January 19, 2021); file `https://storage.googleapis.com/mediapipe-assets/face_detection_full_range.tflite` (1 083 786 bytes, SHA-256 `3698b18f…181b`; 192x192 input, 2304 anchors) | "LICENSED UNDER Apache License, Version 2.0". Data: "The dataset consists of 100+K images ... captured on a diverse set of front- and back-facing smartphone cameras ... via an AR (Augmented Reality) application" (Google's own data) | yes | yes | **use; the port's default detector** (2026-12-11, change `blazeface-full-range`); own `.tflite` to ONNX conversion (`tools/export_onnx.py`, `face_detector_full_range.onnx`, cosine 1.000000 against the `.tflite`). On 280 frames of the Veritmo spike's videoclip (`tools/detection_rate.py`) it found the face in 222 of 236 frames with a face of 60 px or more (of 416), against 41 for short range, at any score from 0.1 to 0.5; no false face on the 17 frames of the back of the head. Short range stays selectable (`--face-detector short`) |
 | MediaPipe Face Landmarker V2 (Face Mesh V2, 478 points) | [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) (September 15, 2022); bundle `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task` (3 758 596 bytes, SHA-256 `64184e22…c9ff`; inside, `face_detector.tflite` is byte-identical to the BlazeFace file above); the page's own CC BY 4.0 notice covers the page text, not the model | "LICENSED UNDER Apache License, Version 2.0". Data: "All dataset images were captured on a diverse set of smartphone cameras ... via an AR (Augmented Reality) application" (Google's own data) | yes | yes | use; own conversion; replaces DWPose. Only the landmark network is used, not the blendshape model |
 | DWPose `dw-ll_ucoco_384`, `yolox_l` | [yzd-v/DWPose](https://huggingface.co/yzd-v/DWPose) (card `license: apache-2.0`), code [IDEA-Research/DWPose](https://github.com/IDEA-Research/DWPose) (Apache-2.0) | Trained on COCO-WholeBody + UBody (`ucoco`). COCO-WholeBody ([jin-s13/COCO-WholeBody](https://github.com/jin-s13/COCO-WholeBody)): "COCO-WholeBody dataset is **ONLY** for research and non-commercial use"; its annotations link to a CC BY-NC legal code. UBody ([IDEA-Research/OSX](https://github.com/IDEA-Research/OSX)): MIT code, data by request form | the card says yes | no, by its training data | **Not used by the port.** Replaced by BlazeFace + Face Landmarker (owner, 2026-12-10). Used only on the owner's machine in the golden run to produce the reference landmarks (not redistributed) |
 | BiSeNet face parser (`79999_iter.pth`) | Google Drive, unpinned | trained on CelebAMask-HQ (non-commercial research) | no | no | replaced by a landmark mask (D1.6); not downloaded |
 | S3FD | face-alignment | trained on WIDER FACE | not read | not read | replaced by BlazeFace; not used by the port |
+| YuNet | OpenCV Zoo / libfacedetection | trained on WIDER FACE (the same reason S3FD was dropped); licence not read | not read | not read | **not to be used** (owner, 2026-12-11), not even as a fallback to BlazeFace |
 | SyncNet (LatentSync's) | ByteDance (HF) | CreativeML OpenRAIL++-M | n/a | n/a | not used |
+
+## Native runtime libraries (CUDA builds only)
+
+Not models, and not in the repository. A CUDA build of the program (`-p:OrtProvider=cuda`) carries NVIDIA's runtime libraries beside the application, in `cuda-runtime/`,
+so that the machine needs only the NVIDIA driver, as the TorchSharp ports of the family do. `tools/bundle_cuda_runtime.sh` downloads them from NVIDIA's own redistribution
+archives, checks each against the SHA-256 pinned in `tools/cuda-runtime.tsv` (taken from NVIDIA's manifests `redistrib_9.29.0.json` and `redistrib_13.5.0.json`), and keeps only the
+runtime `.so` files and the licence texts (copied to `cuda-runtime/licenses/`). Read on 2026-12-10 from the sources below.
+
+| Component | Source | Licence (what it says) | Redistribute | Decision |
+|---|---|---|---|---|
+| cuDNN 9.29.0 (`libcudnn*.so`) | [Software License Agreement, NVIDIA cuDNN](https://docs.nvidia.com/deeplearning/cudnn/backend/latest/reference/eula.html) (v. February 22, 2022) | The grant includes: "Distribute those portions of the SDK that are identified in this Agreement as distributable, as incorporated in object code format into a software application that meets the distribution requirements". The cuDNN supplement: "The following portions of the SDK are distributable under the Agreement: the runtime files .so and .dll." and "The SDK is licensed for you to develop applications only for use in systems with NVIDIA GPUs." | yes, the runtime files only | bundle the runtime `.so` files |
+| CUDA 13.5.0: cudart, cuBLAS, cuBLASLt, cuRAND | [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html), Attachment A | "The following CUDA Toolkit files may be distributed with applications developed by you": the CUDA Runtime (`libcudart.so`), cuBLAS (`libcublas.so`, `libcublasLt.so`) and cuRAND (`libcurand.so`) are listed | yes, the runtime files only | bundle those four |
+
+Distribution requirements both agreements set (the same text in both): "Your application must have material additional functionality, beyond the included portions of the SDK"
+(the lip-sync pipeline); "The distributable portions of the SDK shall only be accessed by your application" (the libraries sit in the application's own folder, and the program loads them
+only for ONNX Runtime's CUDA provider); the terms under which the application is distributed must be consistent with NVIDIA's, which is why their licence texts travel with the libraries
+and this repository's Apache-2.0 licence covers its own code only; and any known or suspected non-compliant distribution must be notified to NVIDIA in writing. Nothing of NVIDIA's is
+modified or committed here; a release that ships a CUDA build ships those licence texts with it. The agreements are not read by a lawyer: if the owner distributes the CUDA build beyond
+his own machines, the questions go to the address the agreements give (`nvidia-compute-license-questions`).
 
 ## Notes
 

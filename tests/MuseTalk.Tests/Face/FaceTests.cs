@@ -7,7 +7,8 @@ namespace MuseTalk.Tests.Face;
 
 public class FaceTests(ITestOutputHelper output)
 {
-    private const string Detector = "face_detector.onnx";
+    private const string Detector = "face_detector_full_range.onnx";   // the default detector
+    private const string ShortDetector = "face_detector.onnx";
     private const string Landmarker = "face_landmarker.onnx";
 
     // ---------------------------------------------------------------- without models
@@ -23,6 +24,62 @@ public class FaceTests(ITestOutputHelper output)
         Assert.Equal((0.0625, 0.0625), anchors[512]);  // first cell of the 8x8 maps, 6 anchors per cell
         Assert.Equal(anchors[512], anchors[517]);
         Assert.NotEqual(anchors[512], anchors[518]);
+    }
+
+    [Fact]
+    public void The_full_range_variant_has_2304_anchors_one_per_cell_of_a_48x48_map()
+    {
+        var full = BlazeFaceVariant.FullRange;
+        Assert.Equal(192, full.InputSize);
+        Assert.Equal(2304, full.AnchorCount);
+        Assert.Equal((0.5 / 48, 0.5 / 48), full.Anchors[0]);                    // cell (0,0)
+        Assert.Equal((1.5 / 48, 0.5 / 48), full.Anchors[1]);                    // the next cell: one anchor per cell, so no repeats
+        Assert.Equal((47.5 / 48, 47.5 / 48), full.Anchors[^1]);
+        Assert.Equal(2304, full.Anchors.Distinct().Count());
+        // the short range one is untouched
+        Assert.Equal(896, BlazeFaceVariant.ShortRange.AnchorCount);
+        Assert.Equal(BlazeFaceDetector.Anchors, BlazeFaceVariant.ShortRange.Anchors);
+    }
+
+    [Fact]
+    public void A_model_is_told_apart_by_the_size_of_its_input_and_any_other_is_refused()
+    {
+        Assert.Same(BlazeFaceVariant.ShortRange, BlazeFaceVariant.ForInputSize(128));
+        Assert.Same(BlazeFaceVariant.FullRange, BlazeFaceVariant.ForInputSize(192));
+        Assert.Throws<InvalidDataException>(() => BlazeFaceVariant.ForInputSize(256));
+    }
+
+    [Fact]
+    public void A_full_range_output_decodes_to_the_box_and_keypoints_it_encodes()
+    {
+        var variant = BlazeFaceVariant.FullRange;
+        var regressors = new float[variant.AnchorCount * 16];
+        var scores = Enumerable.Repeat(-10f, variant.AnchorCount).ToArray();
+        // anchor 1000 is cell (x 40, y 20) of the 48x48 map; it says: centre shifted by (+9.6, -19.2) px of the 192 input, a box of 48x96 px, the eyes 19.2 px either side of the centre
+        const int anchor = 1000;
+        var (ax, ay) = variant.Anchors[anchor];
+        Assert.Equal((40.5 / 48, 20.5 / 48), (ax, ay));
+        var o = anchor * 16;
+        regressors[o] = 9.6f; regressors[o + 1] = -19.2f; regressors[o + 2] = 48f; regressors[o + 3] = 96f;
+        regressors[o + 4] = -19.2f; regressors[o + 6] = 19.2f;                // keypoints 0 and 1: left and right of the centre, same height
+        scores[anchor] = 4f;
+
+        // a 384x192 image: the letterbox is a 384 px square centred on it (the longest side is 384, so 1 input pixel is 2 image pixels)
+        var square = new RotatedRect(192, 96, 384, 384, 0);
+        var faces = BlazeFaceDetector.Decode(regressors, scores, square, variant);
+
+        var face = Assert.Single(faces);
+        Assert.Equal(1 / (1 + Math.Exp(-4)), face.Score, 4);
+        double cx = 0 + (ax + 9.6 / 192) * 384, cy = -96 + (ay - 19.2 / 192) * 384;   // the square's left is 0 and its top -96
+        Assert.Equal(cx - 48, face.XMin, 4);                                            // w = 48/192 = 0.25 of the square: 96 px
+        Assert.Equal(cx + 48, face.XMax, 4);
+        Assert.Equal(cy - 96, face.YMin, 4);                                            // h = 96/192 = 0.5 of the square: 192 px
+        Assert.Equal(cy + 96, face.YMax, 4);
+        var keypointsY = -96 + ay * 384;                                                // the keypoints are offsets from the anchor, not from the box centre
+        Assert.Equal((ax - 0.1) * 384, face.Keypoints[0].X, 4);
+        Assert.Equal((ax + 0.1) * 384, face.Keypoints[1].X, 4);
+        Assert.Equal(keypointsY, face.Keypoints[0].Y, 4);
+        Assert.Equal(keypointsY, face.Keypoints[1].Y, 4);
     }
 
     [Fact]
@@ -80,13 +137,18 @@ public class FaceTests(ITestOutputHelper output)
     }
 
     [RequiresFixtures("clip.mp4", "landmarks478.npy", Models = [Detector, Landmarker])]
-    public void Landmarks_against_MediaPipes_own_on_the_fixture()
+    public void Landmarks_against_MediaPipes_own_on_the_fixture() => LandmarksAgainstMediaPipe(Detector);
+
+    [RequiresFixtures("clip.mp4", "landmarks478.npy", Models = [ShortDetector, Landmarker])]
+    public void Landmarks_against_MediaPipes_own_on_the_fixture_with_the_short_range_detector() => LandmarksAgainstMediaPipe(ShortDetector);
+
+    private void LandmarksAgainstMediaPipe(string detector)
     {
         var reference = NpyReader.Read(Fixtures.Path("landmarks478.npy")); // (50, 478, 3): x, y, z in pixels
         var frames = Frames("clip.mp4");
         Assert.Equal(reference.Shape[0], frames.Count);
 
-        using var tracker = new FaceTracker(new BlazeFaceDetector(ModelPaths.Path(Detector)), new FaceLandmarker(ModelPaths.Path(Landmarker)));
+        using var tracker = new FaceTracker(new BlazeFaceDetector(ModelPaths.Path(detector)), new FaceLandmarker(ModelPaths.Path(Landmarker)));
         var errors = new double[frames.Count * FaceLandmarks.Count];
         var worstFrame = 0.0;
         for (var f = 0; f < frames.Count; f++)
@@ -103,9 +165,42 @@ public class FaceTests(ITestOutputHelper output)
             worstFrame = Math.Max(worstFrame, frameWorst);
         }
         Array.Sort(errors);
-        output.WriteLine($"landmarks against MediaPipe (VIDEO mode), {frames.Count} frames x 478 points: mean {errors.Average():F3} px, median {errors[errors.Length / 2]:F3}, " +
+        output.WriteLine($"landmarks against MediaPipe (VIDEO mode), {detector}, {frames.Count} frames x 478 points: mean {errors.Average():F3} px, median {errors[errors.Length / 2]:F3}, " +
                          $"p99 {errors[(int)(errors.Length * 0.99)]:F3}, max {errors[^1]:F3}; detector runs {tracker.Detections}");
         Assert.True(errors.Average() < 2.0, $"mean error {errors.Average():F3} px");
+    }
+
+    [RequiresFixtures("clip.mp4", Models = [Detector, ShortDetector])]
+    public void The_full_range_detector_finds_the_fixtures_face_where_the_short_range_one_does()
+    {
+        var frames = Frames("clip.mp4");
+        using var full = new BlazeFaceDetector(ModelPaths.Path(Detector));
+        using var shortRange = new BlazeFaceDetector(ModelPaths.Path(ShortDetector));
+        Assert.Same(BlazeFaceVariant.FullRange, full.Variant);
+        Assert.Same(BlazeFaceVariant.ShortRange, shortRange.Variant);
+        var worst = 1.0;
+        var checkedFrames = 0;
+        for (var f = 0; f < frames.Count; f += 5)
+        {
+            var a = full.Detect(frames[f]);
+            var b = shortRange.Detect(frames[f]);
+            Assert.NotEmpty(a);
+            Assert.NotEmpty(b);
+            var iou = Iou(a[0], b[0]);
+            worst = Math.Min(worst, iou);
+            checkedFrames++;
+        }
+        output.WriteLine($"full range against short range on the fixture, {checkedFrames} frames: lowest IoU of the best boxes {worst:F3}");
+        Assert.True(worst >= 0.7, $"lowest IoU {worst:F3}");
+    }
+
+    private static double Iou(FaceDetection a, FaceDetection b)
+    {
+        var w = Math.Min(a.XMax, b.XMax) - Math.Max(a.XMin, b.XMin);
+        var h = Math.Min(a.YMax, b.YMax) - Math.Max(a.YMin, b.YMin);
+        if (w <= 0 || h <= 0) return 0;
+        var inter = w * h;
+        return inter / ((a.XMax - a.XMin) * (a.YMax - a.YMin) + (b.XMax - b.XMin) * (b.YMax - b.YMin) - inter);
     }
 
     [RequiresFixtures("clip.mp4", Models = [Detector, Landmarker])]

@@ -8,7 +8,7 @@
 #   bash tools/server_run.sh fit              the landmark mapping (needs golden-cpu)  -> tools/landmark_map.json
 #   bash tools/server_run.sh all              preflight, golden-cpu, golden-gpu, export, fit, in that order
 #
-# Run it from a clone of this repository . Nothing is downloaded except the pinned Python packages and the MediaPipe bundle, and
+# Run it from a clone of this repository (from Gitea). Nothing is downloaded except the pinned Python packages and the MediaPipe bundle, and
 # nothing is committed or pushed: when it ends, look at `git status`, run the tests and commit the fixtures yourself.
 #
 # Environment (all optional):

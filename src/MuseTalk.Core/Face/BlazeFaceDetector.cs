@@ -8,32 +8,25 @@ namespace MuseTalk.Core.Face;
 public sealed record FaceDetection(double XMin, double YMin, double XMax, double YMax, (double X, double Y)[] Keypoints, double Score);
 
 /// <summary>
-/// BlazeFace short range (MediaPipe's face detector, 128x128), with the anchors, decoding and weighted non-maximum suppression
-/// of MediaPipe's <c>face_detection_short_range</c> graph. The image is letterboxed into a square (zero padding).
+/// One of MediaPipe's two BlazeFace detectors: what differs between them is the input size and the anchors (the network's output has the same shape per anchor).
+/// Short range: 128x128, strides 8, 16, 16, 16 with two anchors per cell (896). Full range: 192x192, one stride-4 layer with one anchor per cell (2304:
+/// <c>face_detection_full_range</c> has <c>interpolated_scale_aspect_ratio</c> 0, so no second anchor). Anchors are of fixed size, so only their centres matter.
 /// </summary>
-public sealed class BlazeFaceDetector : IDisposable
+public sealed class BlazeFaceVariant
 {
-    public const int InputSize = 128;
-    public const int AnchorCount = 896;
-    public const double MinScore = 0.5;
-    public const double NmsOverlap = 0.3;
+    public string Name { get; }
+    public int InputSize { get; }
+    /// <summary>The centres of the anchors, in [0, 1], in the order of the network's outputs.</summary>
+    public (double X, double Y)[] Anchors { get; }
+    public int AnchorCount => Anchors.Length;
 
-    private readonly InferenceSession _session;
-    private readonly string _input;
-    private static readonly Lazy<(double X, double Y)[]> AnchorCenters = new(BuildAnchors);
+    public static BlazeFaceVariant ShortRange { get; } = new("short range", 128, [8, 16, 16, 16], 2);
+    public static BlazeFaceVariant FullRange { get; } = new("full range", 192, [4], 1);
 
-    public BlazeFaceDetector(string modelPath, SessionOptions? options = null)
+    private BlazeFaceVariant(string name, int inputSize, int[] strides, int anchorsPerLayer)
     {
-        _session = options is null ? new InferenceSession(modelPath) : new InferenceSession(modelPath, options);
-        _input = _session.InputNames[0];
-    }
-
-    /// <summary>MediaPipe's SsdAnchorsCalculator for this model: strides 8, 16, 16, 16; two anchors per cell and layer group; fixed size (so only the centres matter), in [0, 1].</summary>
-    public static (double X, double Y)[] Anchors => AnchorCenters.Value;
-
-    private static (double X, double Y)[] BuildAnchors()
-    {
-        int[] strides = [8, 16, 16, 16];
+        Name = name;
+        InputSize = inputSize;
         var anchors = new List<(double, double)>();
         var layer = 0;
         while (layer < strides.Length)
@@ -42,18 +35,50 @@ public sealed class BlazeFaceDetector : IDisposable
             var same = layer;
             while (same < strides.Length && strides[same] == strides[layer])
             {
-                perCell += 2; // the aspect ratio 1 and the interpolated scale
+                perCell += anchorsPerLayer; // the layers of one stride share their grid
                 same++;
             }
-            var size = (int)Math.Ceiling((double)InputSize / strides[layer]);
+            var size = (int)Math.Ceiling((double)inputSize / strides[layer]);
             for (var y = 0; y < size; y++)
                 for (var x = 0; x < size; x++)
                     for (var a = 0; a < perCell; a++)
                         anchors.Add(((x + 0.5) / size, (y + 0.5) / size));
             layer = same;
         }
-        return [.. anchors];
+        Anchors = [.. anchors];
     }
+
+    /// <summary>The variant a model file is, from the size of its input (the networks are told apart by it).</summary>
+    public static BlazeFaceVariant ForInputSize(int size) => size == ShortRange.InputSize ? ShortRange : size == FullRange.InputSize ? FullRange
+        : throw new InvalidDataException($"a BlazeFace model with a {size}x{size} input is neither the short range (128) nor the full range (192) detector");
+}
+
+/// <summary>
+/// BlazeFace (MediaPipe's face detector, either range: the model file says which), with the anchors, decoding and weighted non-maximum suppression
+/// of MediaPipe's <c>face_detection</c> graphs. The image is letterboxed into a square (zero padding).
+/// </summary>
+public sealed class BlazeFaceDetector : IFaceDetector
+{
+    /// <summary>The short range detector's constants, kept for the code and tests that predate the full range one.</summary>
+    public const int InputSize = 128;
+    public const int AnchorCount = 896;
+    public const double MinScore = 0.5;
+    public const double NmsOverlap = 0.3;
+
+    private readonly InferenceSession _session;
+    private readonly string _input;
+
+    public BlazeFaceVariant Variant { get; }
+
+    public BlazeFaceDetector(string modelPath, SessionOptions? options = null)
+    {
+        _session = options is null ? new InferenceSession(modelPath) : new InferenceSession(modelPath, options);
+        _input = _session.InputNames[0];
+        Variant = BlazeFaceVariant.ForInputSize(_session.InputMetadata[_input].Dimensions[1]);   // NHWC
+    }
+
+    /// <summary>The short range detector's anchors.</summary>
+    public static (double X, double Y)[] Anchors => BlazeFaceVariant.ShortRange.Anchors;
 
     /// <summary>All faces found (best first), in image pixels. Empty if none reaches the score.</summary>
     public IReadOnlyList<FaceDetection> Detect(RgbFrame image)
@@ -61,34 +86,40 @@ public sealed class BlazeFaceDetector : IDisposable
         // letterbox: the longest side of the image fills the square, the rest is zero (black)
         var side = Math.Max(image.Width, image.Height);
         var rect = new RotatedRect(image.Width / 2.0, image.Height / 2.0, side, side, 0);
-        var pixels = ImageSampler.Sample(image, rect, InputSize, InputSize, -1f, 1f);
+        var size = Variant.InputSize;
+        var pixels = ImageSampler.Sample(image, rect, size, size, -1f, 1f);
         // a zero pixel of the padding must be -1 after the mapping, which Sample already does (value 0 -> low)
 
-        using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_input, new DenseTensor<float>(pixels, [1, InputSize, InputSize, 3]))]);
-        var regressors = results.First(r => r.Name == "regressors").AsTensor<float>().ToArray();   // (1, 896, 16)
-        var scores = results.First(r => r.Name == "classificators").AsTensor<float>().ToArray();   // (1, 896, 1)
-        return Decode(regressors, scores, rect);
+        using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_input, new DenseTensor<float>(pixels, [1, size, size, 3]))]);
+        // the two outputs are told apart by shape: (1, anchors, 16) are the regressors, (1, anchors, 1) the scores (their names differ between the two models)
+        var tensors = results.Select(r => r.AsTensor<float>()).ToList();
+        var regressors = tensors.First(t => t.Dimensions[2] == 16).ToArray();
+        var scores = tensors.First(t => t.Dimensions[2] == 1).ToArray();
+        return Decode(regressors, scores, rect, Variant);
     }
 
-    /// <summary>Decoding and suppression, apart from the network so that it can be tested.</summary>
-    public static IReadOnlyList<FaceDetection> Decode(float[] regressors, float[] scores, RotatedRect squareInImage)
+    /// <summary>Decoding and suppression, apart from the network so that it can be tested (short range).</summary>
+    public static IReadOnlyList<FaceDetection> Decode(float[] regressors, float[] scores, RotatedRect squareInImage) => Decode(regressors, scores, squareInImage, BlazeFaceVariant.ShortRange);
+
+    public static IReadOnlyList<FaceDetection> Decode(float[] regressors, float[] scores, RotatedRect squareInImage, BlazeFaceVariant variant)
     {
-        var anchors = Anchors;
+        var anchors = variant.Anchors;
+        var inputSize = variant.InputSize;
         var left = squareInImage.CenterX - squareInImage.Width / 2;
         var top = squareInImage.CenterY - squareInImage.Height / 2;
         var candidates = new List<FaceDetection>();
-        for (var i = 0; i < AnchorCount; i++)
+        for (var i = 0; i < variant.AnchorCount; i++)
         {
             var score = 1.0 / (1.0 + Math.Exp(-Math.Clamp((double)scores[i], -100.0, 100.0)));
             if (score < MinScore) continue;
             var o = i * 16;
             var (ax, ay) = anchors[i];
-            double xc = regressors[o] / InputSize + ax, yc = regressors[o + 1] / InputSize + ay; // fixed-size anchors: w = h = 1
-            double w = regressors[o + 2] / InputSize, h = regressors[o + 3] / InputSize;
+            double xc = regressors[o] / inputSize + ax, yc = regressors[o + 1] / inputSize + ay; // fixed-size anchors: w = h = 1
+            double w = regressors[o + 2] / inputSize, h = regressors[o + 3] / inputSize;
             var keypoints = new (double, double)[6];
             for (var k = 0; k < 6; k++)
-                keypoints[k] = (left + (regressors[o + 4 + 2 * k] / InputSize + ax) * squareInImage.Width,
-                                top + (regressors[o + 5 + 2 * k] / InputSize + ay) * squareInImage.Height);
+                keypoints[k] = (left + (regressors[o + 4 + 2 * k] / inputSize + ax) * squareInImage.Width,
+                                top + (regressors[o + 5 + 2 * k] / inputSize + ay) * squareInImage.Height);
             candidates.Add(new FaceDetection(left + (xc - w / 2) * squareInImage.Width, top + (yc - h / 2) * squareInImage.Height,
                                              left + (xc + w / 2) * squareInImage.Width, top + (yc + h / 2) * squareInImage.Height, keypoints, score));
         }
